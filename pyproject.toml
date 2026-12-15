@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forecast-engine-skill"
+version = "0.1.0"
+description = "Agent Skill and deterministic time-series forecasting CLI with seasonal-naive, Holt-Winters, rolling-origin backtesting, and prediction intervals"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Aman Hammad", email = "amanhammadk@gmail.com" }]
+keywords = [
+    "agent-skills",
+    "forecasting",
+    "time-series",
+    "holt-winters",
+    "backtesting",
+    "conformal-prediction",
+    "cli",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[project.scripts]
+forecast-engine = "forecast_engine.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/amanhammadK/forecast-engine-skill"
+Repository = "https://github.com/amanhammadK/forecast-engine-skill"
+Issues = "https://github.com/amanhammadK/forecast-engine-skill/issues"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

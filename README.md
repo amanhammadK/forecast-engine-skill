@@ -1,247 +1,202 @@
-# Forecast Engine Skill
+# forecast-engine-skill
 
-[![MCP](https://img.shields.io/badge/MCP-Compatible-blue)](https://modelcontextprotocol.io)
-[![Python](https://img.shields.io/badge/Python-3.10+-blue)](https://www.python.org)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+Agent Skill (`SKILL.md`) and deterministic pure-Python time-series forecasting CLI (`forecast-engine`) and library (`forecast_engine`). Runs on Python 3.10+ with zero third-party runtime dependencies.
 
-MCP server for time series forecasting — ensemble methods, change point detection, scenario analysis, and automatic method selection.
+Implements six classical forecasting models (naive, seasonal-naive, Simple Exponential Smoothing, Holt linear trend, additive Holt-Winters, and multiplicative Holt-Winters), automatic rolling-origin cross-validation (MAE, RMSE, sMAPE, MASE), finite-sample residual-based conformal prediction intervals, and JSON, CSV, and ASCII output.
 
-## Features
+## Architecture
 
-- **Ensemble Forecasting** — Combines 6 forecasting methods with optimized weights
-- **Auto Method Detection** — Automatically selects the best method based on data characteristics
-- **Change Point Detection** — Identifies structural breaks in time series data
-- **Scenario Analysis** — Generates optimistic, base, and pessimistic forecasts with confidence intervals
-- **Cross-Validation** — Rolling window cross-validation for model evaluation
-- **Feature Engineering** — Extracts lag features, moving averages, and differenced series
-- **Confidence Intervals** — Computes 90%, 95%, and 99% confidence bands
-- **Data Characterization** — Analyzes trend strength, seasonality, and noise levels
-
-## Forecasting Methods
-
-| Method | Best For | Complexity |
-|--------|----------|------------|
-| Simple Moving Average (SMA) | Stable, low-trend data | Low |
-| Weighted Moving Average (WMA) | Data with recent importance | Low |
-| Exponential Smoothing | Smooth trends | Low |
-| Holt Linear Trend | Data with consistent trend | Medium |
-| Holt-Winters Triple | Seasonal data | High |
-| ARIMA | Complex patterns | High |
-
-## Tools
-
-| Tool | Description |
-|------|-------------|
-| `analyze_forecast` | Full forecast with ensemble weighting and diagnostics |
-| `detect_change_points` | Find structural breaks in time series |
-| `compare_methods` | Compare predictions across all methods |
-| `auto_detect_method` | Identify the best forecasting method for your data |
+```text
+  CSV / JSON / stdin
+          |
+          v
+  +------------------+     frequency inference, missing-value handling,
+  |   io.py          | --> detrended ACF seasonality detection
+  +------------------+
+          |
+          v
+  +------------------+     expanding or sliding rolling-origin folds
+  |   backtest.py    | --> fits candidate models (models.py) per origin
+  +------------------+     collects MAE / RMSE / sMAPE / MASE + residuals
+          |
+          v
+  +------------------+     selects best model, refits on full series,
+  |   engine.py      | --> calibrates finite-sample conformal quantiles
+  +------------------+
+          |
+          v
+  +------------------+
+  |  formatters.py   | --> JSON | CSV | ASCII chart and tables
+  +------------------+
+```
 
 ## Installation
 
 ```bash
-pip install mcp
+pip install git+https://github.com/amanhammadK/forecast-engine-skill.git
 ```
 
-### From Source
+Verify installation:
 
 ```bash
-git clone https://github.com/your-org/forecast-engine-skill.git
-cd forecast-engine-skill
-pip install -r requirements.txt
+forecast-engine --version
 ```
 
-## Usage
-
-### MCP Server Configuration
-
-```json
-{
-  "mcpServers": {
-    "forecast": {
-      "command": "python",
-      "args": ["path/to/forecast-engine-skill/index.py"]
-    }
-  }
-}
-```
-
-### Run a Forecast
-
-```python
-# Via MCP tool call
-result = await client.call_tool({
-    "name": "analyze_forecast",
-    "arguments": {
-        "data": [100, 102, 101, 103, 105, 104, 106, 108, 107, 109],
-        "periods_ahead": 5
-    }
-})
-```
-
-### Standalone Usage
-
-```python
-from src.forecast import forecast_time_series
-
-data = [100, 102, 101, 103, 105, 104, 106, 108, 107, 109,
-        111, 110, 112, 114, 113, 115, 117, 116, 118, 120]
-
-result = forecast_time_series(data, periods_ahead=5)
-
-print(f"Forecast: {result['forecast_value']}")
-print(f"Method: {result['method_used']}")
-print(f"MAE: {result['cross_validation']['mean_mae']}")
-print(f"Confidence: [{result['confidence_intervals']['lower']}, {result['confidence_intervals']['upper']}]")
-```
-
-### Detect Change Points
-
-```python
-result = await client.call_tool({
-    "name": "detect_change_points",
-    "arguments": {
-        "data": [100, 101, 102, 103, 150, 151, 152, 153]
-    }
-})
-
-# Returns change point at index 4 with magnitude +47
-```
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────┐
-│             MCP Client (IDE/Agent)          │
-└──────────────────┬──────────────────────────┘
-                   │
-                   ▼
-┌─────────────────────────────────────────────┐
-│          Forecast Engine MCP Server         │
-│  ┌──────────────┐  ┌─────────────────────┐  │
-│  │analyze_forecast│  │detect_change_points│  │
-│  └──────┬───────┘  └──────────┬──────────┘  │
-│         │                     │             │
-│         ▼                     ▼             │
-│  ┌──────────────────────────────────────┐   │
-│  │          ForecastEngine              │   │
-│  │  ┌─────────┐ ┌─────────┐ ┌────────┐ │   │
-│  │  │  SMA    │ │  WMA    │ │  ES    │ │   │
-│  │  └─────────┘ └─────────┘ └────────┘ │   │
-│  │  ┌─────────┐ ┌─────────┐ ┌────────┐ │   │
-│  │  │  Holt   │ │HoltWintr│ │ ARIMA  │ │   │
-│  │  └─────────┘ └─────────┘ └────────┘ │   │
-│  │           Ensemble Optimizer         │   │
-│  └──────────────────────────────────────┘   │
-│  ┌──────────────────────────────────────┐   │
-│  │        Analysis Layer                │   │
-│  │  • Change point detection            │   │
-│  │  • Confidence intervals              │   │
-│  │  • Cross-validation                  │   │
-│  │  • Scenario analysis                 │   │
-│  └──────────────────────────────────────┘   │
-└─────────────────────────────────────────────┘
-```
-
-## Auto Method Selection
-
-The engine analyzes three data characteristics to select the optimal method:
-
-| Characteristic | Measurement | Impact |
-|---------------|-------------|--------|
-| **Trend Strength** | R² of linear regression | Favors Holt/ARIMA |
-| **Seasonality** | Periodogram analysis | Favors Holt-Winters |
-| **Noise Level** | Residual variance | Favors SMA/WMA |
-
-### Scoring Formula
-
-```
-score_sma = 1.0 - (trend × 0.5 + noise × 0.3)
-score_holt_linear = trend × 1.2 - noise × 0.5
-score_holt_winters = seasonality × 1.5 - noise × 0.3
-score_arima = 0.5 + (trend × 0.2) - (noise × 0.1)
-```
-
-## Ensemble Optimization
-
-The ensemble optimizer uses iterative weight tuning:
-
-1. Start with equal weights across all methods
-2. Perturb each weight by ±0.05
-3. Select the combination that minimizes prediction error
-4. Repeat until convergence (max 100 iterations)
-
-## Response Format
-
-```json
-{
-  "forecast_value": 121.4532,
-  "method_used": "holt_winters",
-  "method_scores": {
-    "sma": 0.35,
-    "wma": 0.42,
-    "exp_smoothing": 0.58,
-    "holt_linear": 0.72,
-    "holt_winters": 0.89,
-    "arima": 0.65
-  },
-  "individual_predictions": {
-    "sma": 118.5,
-    "wma": 119.2,
-    "exp_smoothing": 120.1,
-    "holt_linear": 121.0,
-    "holt_winters": 122.3,
-    "arima": 120.8
-  },
-  "ensemble_weights": {
-    "holt_winters": 0.35,
-    "holt_linear": 0.25,
-    "arima": 0.20,
-    "exp_smoothing": 0.12,
-    "wma": 0.05,
-    "sma": 0.03
-  },
-  "confidence_intervals": {
-    "lower": 118.2341,
-    "upper": 124.6723,
-    "std_error": 1.6423,
-    "confidence_level": 0.95
-  },
-  "change_points": [],
-  "scenarios": {
-    "optimistic": { "forecast": 127.5, "lower_95ci": 121.3, "upper_95ci": 133.7 },
-    "base": { "forecast": 121.5, "lower_95ci": 115.3, "upper_95ci": 127.7 },
-    "pessimistic": { "forecast": 115.4, "lower_95ci": 109.2, "upper_95ci": 121.6 }
-  },
-  "cross_validation": {
-    "mean_mae": 2.3421,
-    "mean_mape": 1.95,
-    "n_folds": 8
-  },
-  "data_characteristics": {
-    "trend_strength": 0.82,
-    "seasonality_strength": 0.45,
-    "noise_level": 0.12,
-    "data_points": 20,
-    "frequency": "daily"
-  },
-  "explanation": [
-    "Forecast value: 121.4532",
-    "Primary method: holt_winters",
-    "Data points used: 20",
-    "Overall trend: upward from mean 110.5000",
-    "Most recent change: 2.0000",
-    "Model agreement spread: 3.8000 (lower = more agreement)"
-  ]
-}
-```
-
-## Testing
+You can also run the package as a module without installing scripts on `PATH`:
 
 ```bash
-python -m pytest __tests__/
+python -m forecast_engine --help
+```
+
+## Using as an Agent Skill
+
+The repository root contains [`SKILL.md`](SKILL.md) with standard YAML frontmatter (`name` and `description`) and structured CLI workflows. Point your agent skill loader at this repository (or copy `SKILL.md` into your skills directory) and install the CLI in the agent's Python environment so the agent can inspect series, backtest candidate models, and parse deterministic JSON forecast payloads instead of estimating numbers in prose.
+
+## CLI Examples
+
+### Forecast with Automatic Model Selection and ASCII Output
+
+```bash
+forecast-engine forecast monthly_orders.csv \
+  --horizon 6 \
+  --model auto \
+  --season-length auto \
+  --metric mase \
+  --level 0.90 \
+  --output ascii
+```
+
+Sample output:
+
+```text
+Forecast Summary | model=holt_winters_add (requested=auto) | horizon=6 | season=12 | PI=90%
+Series: n=36, freq=monthly | interval_method=rolling_conformal_per_horizon (n=30)
+Parameters: alpha=0.005, beta=0.001, gamma=0.977, season_length=12
+Backtest (mase): MAE=0.0808  RMSE=0.1396  sMAPE=0.03%  MASE=0.0021
+
+ASCII Chart (# history, * forecast, : prediction interval):
+   358.82 |                  *
+   347.99 |                 *
+   337.17 |                *
+   326.35 |               *
+   315.52 |      ###     *
+   304.70 |     #   #   *
+   293.87 |    #     ###
+   283.05 |   #
+   272.22 |  #
+   261.40 | #
+          +-------------======
+           history (12) | forecast (6)
+
+Step | Timestamp | Forecast | Lower(90%) | Upper(90%)
+-----+-----------+----------+------------+-----------
+   1 | 2025-01   | 299.7864 |   299.4196 |   300.1531
+   2 | 2025-02   | 311.3862 |   311.0408 |   311.7316
+   3 | 2025-03   | 323.9860 |   323.6646 |   324.3074
+   4 | 2025-04   | 334.3858 |   334.0912 |   334.6805
+   5 | 2025-05   | 346.9857 |   346.7207 |   347.2507
+   6 | 2025-06   | 358.5856 |   358.3531 |   358.8180
+
+Model Leaderboard (ranked by mase):
+Model            | Folds |     MAE |    RMSE | sMAPE(%) |   MASE
+-----------------+-------+---------+---------+----------+-------
+holt_winters_add |     5 |  0.0808 |  0.1396 |     0.03 | 0.0021
+holt_winters_mul |     5 |  2.0527 |  2.7616 |     0.71 | 0.0535
+ses              |     5 | 16.4062 | 20.8805 |     6.43 | 0.4272
+naive            |     5 | 18.9267 | 23.4020 |     7.60 | 0.4929
+seasonal_naive   |     5 | 38.4000 | 38.4000 |    14.83 | 1.0000
+holt             |     5 | 40.9524 | 50.0132 |    15.08 | 1.0665
+```
+
+### Rolling-Origin Backtest Leaderboard
+
+```bash
+forecast-engine backtest monthly_orders.csv \
+  --horizon 6 \
+  --season-length 12 \
+  --metric mase \
+  --folds 5 \
+  --output ascii
+```
+
+```text
+Rolling-Origin Backtest | best=holt_winters_add | metric=mase | horizon=6 | season=12 | window=expanding
+
+Rank | Model            | Folds |     MAE |    RMSE | sMAPE(%) |   MASE
+-----+------------------+-------+---------+---------+----------+-------
+   1 | holt_winters_add |     5 |  0.0808 |  0.1396 |     0.03 | 0.0021
+   2 | holt_winters_mul |     5 |  2.0527 |  2.7616 |     0.71 | 0.0535
+   3 | ses              |     5 | 16.4062 | 20.8805 |     6.43 | 0.4272
+   4 | naive            |     5 | 18.9267 | 23.4020 |     7.60 | 0.4929
+   5 | seasonal_naive   |     5 | 38.4000 | 38.4000 |    14.83 | 1.0000
+   6 | holt             |     5 | 40.9524 | 50.0132 |    15.08 | 1.0665
+```
+
+### Piping JSON over Stdin
+
+```bash
+echo '[10, 12, 14, 16, 18, 20, 22, 24]' | forecast-engine forecast - --horizon 3 --model holt --output json
+```
+
+## Subcommands and Flags
+
+| Subcommand | Purpose | Key Flags |
+| --- | --- | --- |
+| `forecast <input>` | Fit or auto-select a model and output point forecasts with conformal prediction intervals | `-H/--horizon`, `-m/--model`, `-s/--season-length`, `--metric`, `--level`, `--folds`, `--step`, `--min-train-size`, `--window`, `--non-negative`, `--alpha`, `--beta`, `--gamma`, `-o/--output` (`json`, `csv`, `ascii`) |
+| `backtest <input>` | Run rolling-origin cross-validation across candidate models and print a ranked leaderboard | `-H/--horizon`, `--models`, `-s/--season-length`, `--metric`, `--folds`, `--step`, `--min-train-size`, `--window`, `--include-folds`, `-o/--output` (`json`, `csv`, `ascii`) |
+| `inspect <input>` | Summarize length, inferred cadence, range, trend slope, ACF seasonality, and model eligibility | `-s/--season-length`, `-o/--output` (`json`, `ascii`) |
+| `models` | List all six built-in models, aliases, parameters, and eligibility constraints | `-o/--output` (`json`, `ascii`) |
+
+Shared input flags on `forecast`, `backtest`, and `inspect`:
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `input` | required | Path to CSV or JSON file, or `-` for stdin |
+| `--value-col` | auto | Numeric column or JSON field name |
+| `--date-col` | auto | Timestamp or period column or JSON field name |
+| `--input-format` | auto | Force `csv` or `json` parsing |
+| `--fill-missing` | `error` | Missing-value policy: `error`, `ffill`, `linear`, or `drop` |
+
+Exit codes: `0` on success, `1` on model eligibility or execution error, `2` on invalid arguments or malformed input data.
+
+## Supported Models
+
+| Model | Aliases | Seasonal | Positive Only | Minimum Observations |
+| --- | --- | --- | --- | --- |
+| `naive` | `last`, `rw` | no | no | `>= 2` |
+| `seasonal_naive` | `seasonal-naive`, `snaive` | yes | no | `>= season_length` |
+| `ses` | `simple-exponential-smoothing`, `exp-smooth` | no | no | `>= 3` |
+| `holt` | `holt-linear`, `double-exponential` | no | no | `>= 4` |
+| `holt_winters_add` | `holt-winters-add`, `hw-add` | yes | no | `>= 2 * season_length` |
+| `holt_winters_mul` | `holt-winters-mul`, `hw-mul` | yes | yes | `>= 2 * season_length` |
+
+Smoothing parameters (`alpha`, `beta`, `gamma`) are estimated deterministically via coarse grid search followed by coordinate refinement minimizing one-step-ahead SSE.
+
+## Python API
+
+```python
+from forecast_engine import forecast_series, series_from_values
+
+series = series_from_values(
+    [100, 112, 130, 108, 106, 119, 138, 115, 114, 127, 146, 122],
+    timestamps=[f"2024-{m:02d}" for m in range(1, 13)],
+)
+result = forecast_series(series, horizon=4, model="auto", season_length=4, confidence_level=0.90)
+
+print(result.selected_model, result.interval_method)
+for pt in result.forecasts:
+    print(pt.timestamp, round(pt.forecast, 2), round(pt.lower, 2), round(pt.upper, 2))
+```
+
+## Development and Testing
+
+```bash
+pip install -e ".[dev]"
+ruff format --check src tests
+ruff check src tests
+pytest -q
 ```
 
 ## License
 
-MIT
+MIT License. See [LICENSE](LICENSE).
